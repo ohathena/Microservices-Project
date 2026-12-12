@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Header from '../components/header';
 import Footer from '../components/footer';
+import { productsApi } from '../utils/api';
 
 /* =========================================================================
    REUSABLE SECTION INTRO COMPONENT
@@ -354,89 +355,85 @@ function FocusYourCooling() {
    ========================================================================= */
 
 function YouMayAlsoLike() {
-  const products = [
-    {
-      name: 'Canvas 32Q Curved',
-      price: 'US$549.99',
-      image: '/images/product_monitor_front.jpg',
-      colors: ['#FFFFFF', '#111111'],
-      link: '/product',
-    },
-    {
-      name: 'Lift',
-      price: 'US$39.99',
-      image: '/images/product_mouse.jpg',
-      colors: ['#FFFFFF', '#A855F7', '#06B6D4', '#111111'],
-      link: '/product',
-    },
-    {
-      name: 'Monitor Arm (Dual)',
-      price: 'US$169.99',
-      image: '/images/product_monitor_arm.jpg',
-      colors: [],
-      link: '/product',
-    },
-    {
-      name: 'Relay Headset',
-      price: 'US$99.99',
-      image: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=500&q=80',
-      colors: ['#FFFFFF', '#111111'],
-      link: '/product',
-    },
-  ];
+  const [products, setProducts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    productsApi
+      .getAll({ page: 1, limit: 4 })
+      .then((data) => {
+        if (active) setProducts(data.products || []);
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Unable to load catalog products.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <section className="w-full py-12 md:py-24">
-      <div className="mb-8">
-        <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[#111111] pb-4">
+      <div className="mb-8 flex items-end justify-between pb-4 border-b border-neutral-200">
+        <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-[#111111]">
           You may also like
         </h2>
-        <div className="w-full h-px border-b border-neutral-200" />
+        <Link to="/products" className="text-xs font-bold text-neutral-600 hover:text-black underline">
+          Browse All Hardware →
+        </Link>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        {products.map((item, idx) => (
-          <Link
-            key={idx}
-            to={item.link || '/product'}
-            className="group bg-[#F6F6F4] p-5 sm:p-6 rounded-xl border border-neutral-200/50 flex flex-col justify-between hover:border-black transition-all cursor-pointer"
-          >
-            {/* Header: Name and optional color circles */}
-            <div className="flex items-start justify-between gap-2 mb-4">
-              <h4 className="text-sm sm:text-base font-bold text-[#111111] group-hover:underline">
-                {item.name}
-              </h4>
-              {item.colors.length > 0 && (
-                <div className="flex items-center gap-1 flex-shrink-0 mt-1">
-                  {item.colors.map((color, cIdx) => (
-                    <span
-                      key={cIdx}
-                      className="w-2.5 h-2.5 rounded-full border border-neutral-300"
-                      style={{ backgroundColor: color }}
-                    />
-                  ))}
-                </div>
-              )}
-            </div>
+      {loading ? (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+          {Array.from({ length: 4 }).map((_, idx) => (
+            <div key={idx} className="h-72 rounded-xl bg-[#F6F6F4] animate-pulse" />
+          ))}
+        </div>
+      ) : error ? (
+        <div role="alert" className="py-12 text-center bg-red-50 rounded-xl border border-red-200 text-xs text-red-700">
+          Product recommendations failed to load: {error}
+        </div>
+      ) : products.length === 0 ? (
+        <div className="py-12 text-center bg-[#F6F6F4] rounded-xl border border-neutral-200/60 text-xs text-neutral-500">
+          Connect the Products service to display live hardware recommendations.
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+          {products.map((item) => (
+            <Link
+              key={item._id}
+              to={`/product/${item._id}`}
+              className="group bg-[#F6F6F4] p-5 sm:p-6 rounded-xl border border-neutral-200/50 flex flex-col justify-between hover:border-black transition-all cursor-pointer"
+            >
+              <div className="flex items-start justify-between gap-2 mb-4">
+                <h4 className="text-sm sm:text-base font-bold text-[#111111] group-hover:underline line-clamp-2">
+                  {item.name}
+                </h4>
+              </div>
 
-            {/* Product Image */}
-            <div className="aspect-square flex items-center justify-center p-3 my-2">
-              <img
-                src={item.image}
-                alt={item.name}
-                className="max-h-[160px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
-              />
-            </div>
+              <div className="aspect-square flex items-center justify-center p-3 my-2">
+                <img
+                  src={item.banner || '/images/product_monitor_front.jpg'}
+                  alt={item.name}
+                  className="max-h-[160px] w-auto object-contain group-hover:scale-105 transition-transform duration-300"
+                />
+              </div>
 
-            {/* Price */}
-            <div className="pt-3 border-t border-neutral-200/60 mt-2">
-              <span className="text-xs sm:text-sm font-bold text-[#111111]">
-                {item.price}
-              </span>
-            </div>
-          </Link>
-        ))}
-      </div>
+              <div className="pt-3 border-t border-neutral-200/60 mt-2 flex items-center justify-between">
+                <span className="text-xs sm:text-sm font-bold text-[#111111]">
+                  US${Number(item.price || 0).toFixed(2)}
+                </span>
+                <span className="text-[10px] font-bold uppercase text-neutral-500">{item.type}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

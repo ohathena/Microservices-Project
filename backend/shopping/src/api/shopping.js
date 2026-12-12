@@ -1,8 +1,15 @@
 const ShoppingService = require("../services/shopping-service");
-const { PublishCustomerEvent, SubscribeMessage } = require("../utils");
-const  UserAuth = require('./middlewares/auth');
-const { CUSTOMER_SERVICE } = require('../config');
-const { PublishMessage } = require('../utils')
+const { SubscribeMessage, ValidateSignature, PublishMessage } = require("../utils");
+const UserAuth = require('./middlewares/auth');
+const { CUSTOMER_SERVICE, MAILING_SERVICE } = require('../config');
+
+async function OptionalAuth(req, res, next) {
+    const authHeader = req.get("Authorization");
+    if (authHeader && authHeader.startsWith("Bearer ")) {
+        await ValidateSignature(req);
+    }
+    return next();
+}
 
 module.exports = (app, channel) => {
     
@@ -10,64 +17,115 @@ module.exports = (app, channel) => {
 
     SubscribeMessage(channel, service)
 
-    app.post('/order',UserAuth, async (req,res,next) => {
-
-        const { _id } = req.user;
-        const { txnNumber } = req.body;
-
-        const { data } = await service.PlaceOrder({_id, txnNumber});
-        
-        const payload = await service.GetOrderPayload(_id, data, 'CREATE_ORDER')
-
-        // PublishCustomerEvent(payload)
-        PublishMessage(channel,CUSTOMER_SERVICE, JSON.stringify(payload))
-
-        res.status(200).json(data);
-
+    app.get('/health', (req, res) => {
+        return res.status(200).json({ status: 'healthy', service: 'shopping-service' });
     });
 
-    app.get('/orders',UserAuth, async (req,res,next) => {
+    app.post('/order', OptionalAuth, async (req, res, next) => {
+        try {
+            const customerId = req.user ? req.user._id : null;
+            const {
+                txnNumber,
+                paymentMethod,
+                shippingAddress,
+                customerEmail,
+                customerName,
+                items,
+                promoCode,
+                discount,
+            } = req.body;
 
-        const { _id } = req.user;
+            const resolvedEmail = customerEmail || (shippingAddress && shippingAddress.email) || (req.user && req.user.email) || '';
+            const resolvedName = customerName || (shippingAddress && shippingAddress.fullName) || 'Customer';
 
-        const { data } = await service.GetOrders(_id);
-        
-        res.status(200).json(data);
+            if (!customerId && !resolvedEmail) {
+                return res.status(400).json({ error: 'Email or authenticated user is required to place an order.' });
+            }
 
+            const { data } = await service.PlaceOrder({
+                _id: customerId,
+                txnNumber,
+                paymentMethod,
+                shippingAddress,
+                customerEmail: resolvedEmail,
+                customerName: resolvedName,
+                items,
+                promoCode,
+                discount,
+            });
+
+            if (!data || !data.orderId) {
+                return res.status(400).json({ error: 'Cart is empty or order could not be created.' });
+            }
+
+            if (customerId) {
+                const payload = await service.GetOrderPayload(customerId, data, 'CREATE_ORDER');
+                PublishMessage(channel, CUSTOMER_SERVICE, JSON.stringify(payload));
+            } else if (resolvedEmail) {
+                PublishMessage(channel, MAILING_SERVICE, JSON.stringify({
+                    event: 'ORDER_CREATED',
+                    data: {
+                        to: resolvedEmail,
+                        name: resolvedName,
+                        order: data,
+                    },
+                }));
+            }
+
+            return res.status(201).json(data);
+        } catch (err) {
+            return next(err);
+        }
     });
 
-    app.put('/cart',UserAuth, async (req,res,next) => {
-
-        const { _id } = req.user;
-
-        const { data } = await service.AddToCart(_id, req.body._id);
-        
-        res.status(200).json(data);
-
+    app.get('/orders', OptionalAuth, async (req, res, next) => {
+        try {
+            const customerId = req.user ? req.user._id : null;
+            const email = req.query.email || (req.user && req.user.email) || null;
+            if (!customerId && !email) {
+                return res.status(200).json([]);
+            }
+            const { data } = await service.GetOrders(customerId, email);
+            return res.status(200).json(data);
+        } catch (err) {
+            return next(err);
+        }
     });
 
-    app.delete('/cart/:id',UserAuth, async (req,res,next) => {
+    app.put('/cart', UserAuth, async (req, res, next) => {
+        try {
+            const { _id } = req.user;
+            const product = req.body.product || req.body;
+            const qty = Math.max(1, parseInt(req.body.qty || 1, 10));
+            const { data } = await service.ManageCart(_id, product, qty, false);
+            return res.status(200).json(data);
+        } catch (err) {
+            return next(err);
+        }
+    });
 
-        const { _id } = req.user;
-
-
-        const { data } = await service.AddToCart(_id, req.body._id);
-        
-        res.status(200).json(data);
-
+    app.delete('/cart/:id', UserAuth, async (req, res, next) => {
+        try {
+            const { _id } = req.user;
+            const productId = req.params.id;
+            const { data } = await service.ManageCart(_id, { _id: productId }, 0, true);
+            return res.status(200).json(data);
+        } catch (err) {
+            return next(err);
+        }
     });
     
-    app.get('/cart', UserAuth, async (req,res,next) => {
-
-        const { _id } = req.user;
-        
-        const { data } = await service.GetCart({ _id });
-
-        return res.status(200).json(data);
+    app.get('/cart', UserAuth, async (req, res, next) => {
+        try {
+            const { _id } = req.user;
+            const { data } = await service.GetCart({ _id });
+            return res.status(200).json(data);
+        } catch (err) {
+            return next(err);
+        }
     });
 
-    app.get('/whoami', (req,res,next) => {
-        return res.status(200).json({msg: '/shoping : I am Shopping Service'})
-    })
- 
-}
+    app.get('/whoami', (req, res) => {
+        return res.status(200).json({ msg: '/shopping : I am Shopping Service' });
+    });
+};

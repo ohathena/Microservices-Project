@@ -36,14 +36,17 @@ class CustomerService {
       );
 
       if (validPassword) {
+        const role = existingCustomer.role || "customer";
         const token = await GenerateSignature({
           email: existingCustomer.email,
           _id: existingCustomer._id,
-        });
+          role,
+        }, role === "admin" ? "8h" : "30d");
         return FormateData({
           id: existingCustomer._id,
           email: existingCustomer.email,
           name: existingCustomer.name,
+          role,
           token,
         });
       } else {
@@ -90,12 +93,14 @@ class CustomerService {
     const token = await GenerateSignature({
       email: newCustomer.email,
       _id: newCustomer._id,
+      role: newCustomer.role || "customer",
     });
 
     return FormateData({
       id: newCustomer._id,
       email: newCustomer.email,
       name: newCustomer.name,
+      role: newCustomer.role || "customer",
       token,
     });
   }
@@ -144,12 +149,14 @@ class CustomerService {
       const token = await GenerateSignature({
         email: customer.email,
         _id: customer._id || customer.id,
-      });
+        role: customer.role || "customer",
+      }, customer.role === "admin" ? "8h" : "30d");
 
       return FormateData({
         id: customer._id || customer.id,
         email: customer.email,
         name: customer.name || name,
+        role: customer.role || "customer",
         picture: picture || null,
         token,
       });
@@ -235,12 +242,15 @@ class CustomerService {
               id: userId,
             });
 
-            if (customer && customer.email) {
+            const recipientEmail = (customer && customer.email) || order.customerEmail || (order.shippingAddress && order.shippingAddress.email);
+            const recipientName = (customer && customer.name) || order.customerName || (order.shippingAddress && order.shippingAddress.fullName) || "Customer";
+
+            if (recipientEmail) {
               PublishMessage(this.channel, "mailing_service", {
                 event: "ORDER_CREATED",
                 data: {
-                  to: customer.email,
-                  name: customer.name || "Customer",
+                  to: recipientEmail,
+                  name: recipientName,
                   order,
                 },
               });

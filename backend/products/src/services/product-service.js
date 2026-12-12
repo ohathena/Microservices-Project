@@ -1,5 +1,6 @@
 const { ProductRepository } = require("../database");
 const { FormateData } = require("../utils");
+const artworkFor = require("../utils/product-artwork");
 
 // All Business logic will be here
 class ProductService {
@@ -10,25 +11,43 @@ class ProductService {
     
 
     async CreateProduct(productInputs){
-
-        const productResult = await this.repository.CreateProduct(productInputs)
+        const product = { ...productInputs };
+        if (!product.banner) {
+            product.banner = artworkFor(product.name, product.type);
+        }
+        const productResult = await this.repository.CreateProduct(product)
         return FormateData(productResult);
     }
-    
-    async GetProducts(){
-        const products = await this.repository.Products();
 
-        let categories = {};
+    async UpdateProduct(productId, productInputs) {
+        const updates = { ...productInputs };
+        if (!updates.banner) {
+            const current = await this.repository.FindById(productId);
+            if (!current) return { data: null };
+            updates.banner = artworkFor(
+                updates.name || current.name,
+                updates.type || current.type,
+            );
+        }
+        return { data: await this.repository.UpdateProduct(productId, updates) };
+    }
 
-        products.map(({ type }) => {
-            categories[type] = type;
-        });
+    async DeleteProduct(productId) {
+        return { data: await this.repository.DeleteProduct(productId) };
+    }
+
+    async GetProducts(query = {}){
+        const { items: products, total, categories } = await this.repository.Products(query);
+        const page = Math.max(1, Number(query.page) || 1);
+        const limit = Number(query.limit) > 0 ? Math.min(100, Number(query.limit)) : total;
         
         return FormateData({
             products,
-            categories:  Object.keys(categories)  
-           })
-
+            categories,
+            total,
+            page,
+            totalPages: limit > 0 ? Math.ceil(total / limit) : 1
+        });
     }
 
     async GetProductDescription(productId){

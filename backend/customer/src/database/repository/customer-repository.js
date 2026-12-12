@@ -23,6 +23,7 @@ class CustomerRepository {
       id: row.id,
       name: row.name,
       email: row.email,
+      role: row.role || 'customer',
       phone: row.phone,
       address: [],
       cart: [],
@@ -47,6 +48,7 @@ class CustomerRepository {
       id: row.id,
       name: row.name,
       email: row.email,
+      role: row.role || 'customer',
       password: row.password,
       salt: row.salt,
       phone: row.phone,
@@ -86,6 +88,7 @@ class CustomerRepository {
       id: row.id,
       name: row.name,
       email: row.email,
+      role: row.role || 'customer',
       phone: row.phone,
       address: addressesResult.rows,
       cart: cartResult.rows.map((c) => ({
@@ -172,7 +175,7 @@ class CustomerRepository {
   }
 
   async AddOrderToProfile(customerId, order) {
-    const orderId = order._id || crypto.randomUUID();
+    const orderId = order.orderId || order._id || crypto.randomUUID();
     const amount = order.amount ? order.amount.toString() : '0';
 
     await query(

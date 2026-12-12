@@ -17,16 +17,16 @@ class ShoppingService {
 
     async PlaceOrder(userInput){
 
-        const { _id, txnNumber } = userInput
+        const { _id, ...orderDetails } = userInput;
 
-        const orderResult = await this.repository.CreateNewOrder(_id, txnNumber);
+        const orderResult = await this.repository.CreateNewOrder(_id, orderDetails);
         
         return FormateData(orderResult);
     }
 
-    async GetOrders(customerId){
+    async GetOrders(customerId, email){
         
-        const orders = await this.repository.Orders(customerId);
+        const orders = await this.repository.Orders(customerId, email);
         return FormateData(orders)
     }
 

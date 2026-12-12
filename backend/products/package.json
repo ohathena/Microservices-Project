@@ -6,6 +6,7 @@
   "scripts": {
     "start": "NODE_ENV=prod node src/index.js",
     "dev": "NODE_ENV=dev nodemon src/index.js",
+    "seed": "node --disable-warning=DEP0170 src/seed-products.js",
     "test": "jest"
   },
   "keywords": [],

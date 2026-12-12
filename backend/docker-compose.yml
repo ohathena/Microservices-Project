@@ -24,13 +24,18 @@ services:
     ports:
       - "8002:8002"
     restart: always
+    environment:
+      NODE_OPTIONS: --disable-warning=DEP0170
     volumes:
       - ./products:/app/products
       - /app/products/node_modules
     env_file:
       - ./products/.env.dev
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
 
   mongodb:
     image: mongo:7
@@ -55,7 +60,29 @@ services:
     env_file:
       - ./news/.env.dev
     depends_on:
-      - mongodb
+      mongodb:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  shopping:
+    build:
+      dockerfile: Dockerfile
+      context: ./shopping
+    container_name: shopping
+    ports:
+      - "8003:8003"
+    restart: always
+    volumes:
+      - ./shopping:/app/shopping
+      - /app/shopping/node_modules
+    env_file:
+      - ./shopping/.env.dev
+    depends_on:
+      mongodb:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
 
   nginx-proxy:
     build:
@@ -65,6 +92,7 @@ services:
     depends_on:
       - customer
       - products
+      - shopping
       - news
     ports:
       - "80:80"
