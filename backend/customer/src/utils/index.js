@@ -27,9 +27,9 @@ module.exports.ValidatePassword = async (enteredPassword, savedPassword, salt) =
   return await bcrypt.compare(enteredPassword, savedPassword);
 };
 
-module.exports.GenerateSignature = async (payload) => {
+module.exports.GenerateSignature = async (payload, expiresIn = "30d") => {
   try {
-    return await jwt.sign(payload, APP_SECRET, { expiresIn: "30d" });
+    return await jwt.sign(payload, APP_SECRET, { expiresIn });
   } catch (error) {
     console.error("JWT signing error:", error);
     return null;
@@ -116,5 +116,33 @@ module.exports.PublishMessage = (channel, service, msg) => {
 };
 
 module.exports.SubscribeMessage = async (channel, service) => {
-  // Customer currently only publishes to mail service
+  const ch = channel || activeChannel;
+  if (!ch) {
+    console.warn("⚠️ [Customer] RabbitMQ channel unavailable, cannot subscribe.");
+    return;
+  }
+
+  try {
+    await ch.assertExchange(EXCHANGE_NAME, "direct", { durable: true });
+    const q = await ch.assertQueue("customer_service_queue", { durable: true });
+    await ch.bindQueue(q.queue, EXCHANGE_NAME, "customer_service");
+
+    ch.consume(
+      q.queue,
+      async (msg) => {
+        if (!msg) return;
+        try {
+          await service.SubscribeEvents(msg.content.toString());
+          ch.ack(msg);
+        } catch (err) {
+          console.error("❌ [Customer] Error handling RabbitMQ message:", err.message);
+          ch.nack(msg, false, false);
+        }
+      },
+      { noAck: false }
+    );
+    console.log("🚀 [Customer] Subscribed to customer_service_queue");
+  } catch (err) {
+    console.error("❌ [Customer] SubscribeMessage error:", err.message);
+  }
 };

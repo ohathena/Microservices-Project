@@ -1,5 +1,6 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const amqplib = require("amqplib");
 
 const {
   APP_SECRET,
@@ -55,15 +56,89 @@ module.exports.FormateData = (data) => {
   }
 };
 
-//Message Broker (RabbitMQ removed - standalone mode)
+let activeChannel = null;
+
+// Message Broker (RabbitMQ)
 module.exports.CreateChannel = async () => {
+  const maxRetries = 10;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      console.log(`[Shopping] Connecting to RabbitMQ at ${MSG_QUEUE_URL} (attempt ${attempt}/${maxRetries})...`);
+      const connection = await amqplib.connect(MSG_QUEUE_URL);
+      const channel = await connection.createChannel();
+      await channel.assertExchange(EXCHANGE_NAME, "direct", { durable: true });
+      console.log("✅ [Shopping] RabbitMQ channel established.");
+
+      connection.on("error", (err) => {
+        console.warn("⚠️ [Shopping] RabbitMQ connection error:", err.message);
+        activeChannel = null;
+      });
+      connection.on("close", () => {
+        console.warn("⚠️ [Shopping] RabbitMQ connection closed.");
+        activeChannel = null;
+      });
+
+      activeChannel = channel;
+      return channel;
+    } catch (err) {
+      console.warn(`[Shopping] RabbitMQ attempt ${attempt}/${maxRetries} failed:`, err.message);
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+  }
+  console.log("⚠️ RabbitMQ unavailable; shopping service running without message broker.");
   return null;
 };
 
 module.exports.PublishMessage = (channel, service, msg) => {
-  // No-op in standalone mode
+  const ch = channel || activeChannel;
+  if (!ch) {
+    console.warn("⚠️ [Shopping] RabbitMQ channel unavailable, skipping publish to:", service);
+    return;
+  }
+
+  setImmediate(() => {
+    try {
+      const payload = typeof msg === "string" ? msg : JSON.stringify(msg);
+      ch.publish(EXCHANGE_NAME, service, Buffer.from(payload), {
+        persistent: true,
+      });
+      console.log(`✉️ [Shopping -> RabbitMQ] Published event to ${service}`);
+    } catch (err) {
+      console.error("❌ [Shopping] Error publishing message:", err.message);
+    }
+  });
 };
 
 module.exports.SubscribeMessage = async (channel, service) => {
-  // No-op in standalone mode
+  const ch = channel || activeChannel;
+  if (!ch) {
+    console.warn("⚠️ [Shopping] RabbitMQ channel unavailable, skipping subscribe.");
+    return;
+  }
+
+  try {
+    await ch.assertExchange(EXCHANGE_NAME, "direct", { durable: true });
+    const q = await ch.assertQueue("shopping_service_queue", { durable: true });
+    await ch.bindQueue(q.queue, EXCHANGE_NAME, SHOPPING_SERVICE);
+
+    ch.consume(
+      q.queue,
+      async (msg) => {
+        if (!msg) return;
+        try {
+          await service.SubscribeEvents(msg.content.toString());
+          ch.ack(msg);
+        } catch (err) {
+          console.error("❌ [Shopping] Error processing message:", err.message);
+          ch.nack(msg, false, false);
+        }
+      },
+      { noAck: false }
+    );
+    console.log("🚀 [Shopping] Subscribed to shopping_service_queue");
+  } catch (err) {
+    console.error("❌ [Shopping] SubscribeMessage error:", err.message);
+  }
 };

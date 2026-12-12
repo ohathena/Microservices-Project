@@ -16,6 +16,10 @@ module.exports = async (app) => {
     const channel = await CreateChannel()
 
     shopping(app, channel);
-    // error handling
-    
+
+    // Global error handler
+    app.use((err, req, res, next) => {
+        console.error('Shopping service error:', err);
+        res.status(err.statusCode || 500).json({ error: err.message || 'Internal Server Error' });
+    });
 }

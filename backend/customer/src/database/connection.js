@@ -48,10 +48,14 @@ const databaseConnection = async () => {
         email VARCHAR(255) UNIQUE NOT NULL,
         password VARCHAR(255) NOT NULL,
         salt VARCHAR(255),
+        role VARCHAR(32) NOT NULL DEFAULT 'customer',
         phone VARCHAR(50),
         created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
       );
+
+      ALTER TABLE customers
+      ADD COLUMN IF NOT EXISTS role VARCHAR(32) NOT NULL DEFAULT 'customer';
 
       CREATE TABLE IF NOT EXISTS addresses (
         id VARCHAR(255) PRIMARY KEY,

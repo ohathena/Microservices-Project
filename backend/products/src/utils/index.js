@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const axios = require("axios");
+const amqplib = require("amqplib");
 
 const {
   APP_SECRET,
@@ -65,11 +66,57 @@ module.exports.PublishShoppingEvent = async (payload) => {
   // axios.post(`http://shopping:8003/app-events/`, { payload });
 };
 
-//Message Broker (RabbitMQ removed - standalone mode)
+let activeChannel = null;
+
+// Message Broker (RabbitMQ)
 module.exports.CreateChannel = async () => {
+  const maxRetries = 10;
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    try {
+      console.log(`[Products] Connecting to RabbitMQ at ${MSG_QUEUE_URL} (attempt ${attempt}/${maxRetries})...`);
+      const connection = await amqplib.connect(MSG_QUEUE_URL);
+      const channel = await connection.createChannel();
+      await channel.assertExchange(EXCHANGE_NAME, "direct", { durable: true });
+      console.log("✅ [Products] RabbitMQ channel established.");
+
+      connection.on("error", (err) => {
+        console.warn("⚠️ [Products] RabbitMQ error:", err.message);
+        activeChannel = null;
+      });
+      connection.on("close", () => {
+        console.warn("⚠️ [Products] RabbitMQ closed.");
+        activeChannel = null;
+      });
+
+      activeChannel = channel;
+      return channel;
+    } catch (err) {
+      console.warn(`[Products] RabbitMQ attempt ${attempt}/${maxRetries} failed:`, err.message);
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+  }
+  console.log("⚠️ RabbitMQ unavailable; products service running without message broker.");
   return null;
 };
 
 module.exports.PublishMessage = (channel, service, msg) => {
-  // No-op in standalone mode
+  const ch = channel || activeChannel;
+  if (!ch) {
+    console.warn("⚠️ [Products] RabbitMQ channel unavailable, skipping publish to:", service);
+    return;
+  }
+
+  setImmediate(() => {
+    try {
+      const payload = typeof msg === "string" ? msg : JSON.stringify(msg);
+      ch.publish(EXCHANGE_NAME, service, Buffer.from(payload), {
+        persistent: true,
+      });
+      console.log(`✉️ [Products -> RabbitMQ] Published event to ${service}`);
+    } catch (err) {
+      console.error("❌ [Products] Error publishing message:", err.message);
+    }
+  });
 };

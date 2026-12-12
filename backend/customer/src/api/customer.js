@@ -1,6 +1,7 @@
 const CustomerService = require('../services/customer-service');
 const UserAuth = require('./middlewares/auth');
 const { SubscribeMessage } = require('../utils');
+const { APP_SECRET } = require('../config');
 
 module.exports = (app, channel) => {
   const service = new CustomerService(channel);
@@ -73,6 +74,21 @@ module.exports = (app, channel) => {
       const { _id } = req.user;
       const { data } = await service.GetProfile(_id);
       return res.json(data);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/admin/verify', UserAuth, async (req, res, next) => {
+    try {
+      if (!APP_SECRET || APP_SECRET.length < 32 || APP_SECRET === 'backend_project_team10') {
+        return res.status(503).json({ error: 'Admin access requires a strong APP_SECRET configuration' });
+      }
+      const { data: customer } = await service.GetProfile(req.user._id);
+      if (!customer || req.user.role !== 'admin' || customer.role !== 'admin') {
+        return res.status(403).json({ error: 'Admin access required' });
+      }
+      return res.status(200).json({ id: customer._id, role: customer.role });
     } catch (err) {
       next(err);
     }

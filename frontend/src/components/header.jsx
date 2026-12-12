@@ -1,5 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
+import { getCartItems, saveCartItems } from '../utils/cart';
+import { productsApi } from '../utils/api';
 import {
   Search,
   ShoppingBag,
@@ -202,6 +204,59 @@ const PERIPHERALS_DATA = {
   },
 };
 
+function catalogHref(href) {
+  const path = href.split('?')[0];
+  const componentCategories = {
+    gpu: 'gpu',
+    cpu: 'cpu',
+    motherboards: 'motherboards',
+    ram: 'memory',
+    ssd: 'ssd-storage',
+    hdd: 'hdd-storage',
+    psu: 'power-supplies',
+    cases: 'cases',
+    coolers: 'cpu-coolers',
+    fans: 'case-fans',
+    'liquid-cooling': 'liquid-cooling',
+    'thermal-paste': 'thermal-paste',
+    'capture-cards': 'capture-cards',
+    'expansion-cards': 'expansion-cards',
+    'wireless-adapters': 'wifi-adapters',
+    cables: 'cables-accessories',
+  };
+  const accessoryCategories = {
+    webcams: 'webcams',
+    controllers: 'controllers',
+    chairs: 'gaming-chairs',
+    desks: 'gaming-desks',
+    bungees: 'mouse-bungees',
+    'monitor-arms': 'monitor-arms',
+    streaming: 'streaming-accessories',
+    'cable-management': 'cable-management',
+    'rgb-lighting': 'rgb-lighting',
+  };
+
+  if (path.startsWith('/gaming-pcs')) return '/products?category=gaming-pcs';
+  if (path === '/components') return '/products';
+  if (path.startsWith('/components/')) {
+    const category = componentCategories[path.split('/')[2]];
+    return category ? `/products?category=${category}` : '/products';
+  }
+  if (path.startsWith('/brand/')) {
+    return `/products?search=${encodeURIComponent(path.split('/')[2])}`;
+  }
+  if (path.startsWith('/peripherals/')) {
+    const [, , section, subtype] = path.split('/');
+    let category = ['keyboards', 'mice', 'audio'].includes(section) ? section : null;
+    if (section === 'magpulse-75') category = 'keyboards';
+    if (section === 'mice' && ['pads', 'accessories'].includes(subtype)) category = 'accessories';
+    if (section === 'accessories') category = accessoryCategories[subtype] || 'accessories';
+    return category ? `/products?category=${category}` : '/products';
+  }
+  if (path === '/custom-pc-builder') return '/products?category=gaming-pcs';
+  return href;
+}
+
 const NEWS_CATEGORIES = [
   { label: 'Gaming Hardware News', desc: 'Latest bench results, architecture updates & industry reports', href: '/news/hardware' },
   { label: 'New Product Launches', desc: 'Next-gen GPUs, processors, chassis releases', href: '/news/launches' },
@@ -212,63 +267,17 @@ const NEWS_CATEGORIES = [
   { label: 'Industry Updates', desc: 'Supply chains, esport tournaments, and tech events', href: '/news/industry' },
 ];
 
-/* Sample search suggestions */
+/* Popular search suggestions */
 const POPULAR_SEARCHES = [
-  'RTX 5090 Prebuilt',
-  'Magnetic Hall-Effect Keyboard',
-  'Ryzen 7 7800X3D',
-  'ASUS ROG OLED 240Hz',
-  '360mm AIO Liquid Cooler',
-  'Corsair SF750 Platinum',
-  '4K Gaming PCs Under $2,500',
-  'DDR5 6000MHz CL30',
+  'RTX 5090',
+  'Canvas 32Q',
+  'Ryzen 7',
+  'OLED',
+  'AIO',
+  'KeyForge',
+  'Q9 Flow',
+  'NVMe',
 ];
-
-const SEARCH_RESULTS_MOCK = [
-  {
-    id: 1,
-    name: 'Cradle Apex Titan Desktop (RTX 5090)',
-    category: 'Gaming PCs',
-    specs: 'Core i9-14900KS • 64GB DDR5 • 4TB NVMe',
-    price: '$3,899',
-    inStock: true,
-  },
-  {
-    id: 2,
-    name: 'NVIDIA GeForce RTX 5080 Founders Edition',
-    category: 'Graphics Cards',
-    specs: '16GB GDDR7 • Blackwell Architecture • DLSS 4',
-    price: '$999',
-    inStock: true,
-  },
-  {
-    id: 3,
-    name: 'Cradle MagPulse 75 Mechanical Keyboard',
-    category: 'Keyboards',
-    specs: 'Rapid Trigger • 8,000Hz Polling Rate • CNC Aluminum',
-    price: '$189',
-    inStock: true,
-  },
-  {
-    id: 4,
-    name: 'AMD Ryzen 7 7800X3D Desktop Processor',
-    category: 'Processors',
-    specs: '8 Cores / 16 Threads • 104MB Cache • 5.0 GHz',
-    price: '$399',
-    inStock: false,
-  },
-  {
-    id: 5,
-    name: 'Cradle HyperGlide Ultralight 8K Mouse',
-    category: 'Gaming Mice',
-    specs: '42 Grams • PAW3395 Sensor • Optical Switches',
-    price: '$89',
-    inStock: true,
-  },
-];
-
-/* Initial cart - empty by default */
-const INITIAL_CART = [];
 
 /* =========================================================================
    MEGA MENU COMPONENTS
@@ -287,7 +296,7 @@ function GamingPCsMegaMenu({ onClose }) {
               {col.links.map((link, lIdx) => (
                 <li key={lIdx}>
                   <Link
-                    to={link.href}
+                    to={catalogHref(link.href)}
                     onClick={onClose}
                     className="group flex flex-col text-[13px] text-neutral-600 hover:text-black transition-colors"
                   >
@@ -344,7 +353,7 @@ function GamingPCsMegaMenu({ onClose }) {
             <span className="text-lg font-bold text-[#111111]">{GAMING_PCS_DATA.featuredProduct.price}</span>
           </div>
           <Link
-            to={GAMING_PCS_DATA.featuredProduct.href}
+            to={catalogHref(GAMING_PCS_DATA.featuredProduct.href)}
             onClick={onClose}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-black text-white text-[12px] font-semibold hover:bg-neutral-800 transition-colors"
           >
@@ -370,7 +379,7 @@ function ComponentsMegaMenu({ onClose }) {
               {col.links.map((link, lIdx) => (
                 <li key={lIdx}>
                   <Link
-                    to={link.href}
+                    to={catalogHref(link.href)}
                     onClick={onClose}
                     className="text-[13px] text-neutral-600 hover:text-black hover:translate-x-0.5 transition-all inline-block"
                   >
@@ -397,7 +406,7 @@ function ComponentsMegaMenu({ onClose }) {
             {COMPONENTS_DATA.spotlight.description}
           </p>
           <Link
-            to={COMPONENTS_DATA.spotlight.href}
+            to={catalogHref(COMPONENTS_DATA.spotlight.href)}
             onClick={onClose}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-black text-white text-[12px] font-semibold hover:bg-neutral-800 transition-colors"
           >
@@ -411,7 +420,7 @@ function ComponentsMegaMenu({ onClose }) {
             <ShieldCheck size={14} className="text-emerald-600" />
             Official Warranty & Authorized Partner
           </span>
-          <Link to="/components" onClick={onClose} className="font-semibold text-black hover:underline">
+          <Link to="/products" onClick={onClose} className="font-semibold text-black hover:underline">
             All Parts &rarr;
           </Link>
         </div>
@@ -433,7 +442,7 @@ function PeripheralsMegaMenu({ onClose }) {
               {col.links.map((link, lIdx) => (
                 <li key={lIdx}>
                   <Link
-                    to={link.href}
+                    to={catalogHref(link.href)}
                     onClick={onClose}
                     className="group block text-[13px] text-neutral-600 hover:text-black transition-colors"
                   >
@@ -482,7 +491,7 @@ function PeripheralsMegaMenu({ onClose }) {
         <div className="pt-3 border-t border-neutral-100 flex items-center justify-between">
           <span className="text-base font-bold text-[#111111]">{PERIPHERALS_DATA.spotlight.price}</span>
           <Link
-            to={PERIPHERALS_DATA.spotlight.href}
+            to={catalogHref(PERIPHERALS_DATA.spotlight.href)}
             onClick={onClose}
             className="inline-flex items-center gap-1 px-3 py-1.5 bg-black text-white text-[11px] font-semibold hover:bg-neutral-800 transition-colors"
           >
@@ -516,7 +525,7 @@ function NewsMegaMenu({ onClose }) {
         {NEWS_CATEGORIES.map((item, idx) => (
           <Link
             key={idx}
-            to={item.href}
+            to={catalogHref(item.href)}
             onClick={onClose}
             className="p-4 border border-neutral-100 rounded-lg hover:border-black transition-all bg-neutral-50/50 hover:bg-white group"
           >
@@ -539,25 +548,64 @@ function NewsMegaMenu({ onClose }) {
 
 function SearchPanel({ isOpen, onClose }) {
   const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+  const [resultCount, setResultCount] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    } else {
-      setQuery('');
+      const timer = setTimeout(() => inputRef.current?.focus(), 50);
+      return () => clearTimeout(timer);
     }
   }, [isOpen]);
 
+  const changeQuery = (value) => {
+    setQuery(value);
+    setResults([]);
+    setResultCount(0);
+    setSearchError(null);
+    setSearching(Boolean(value.trim()));
+  };
+
+  const closeSearch = () => {
+    changeQuery('');
+    onClose();
+  };
+
+  useEffect(() => {
+    if (!isOpen || !query.trim()) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      productsApi
+        .getAll({ search: query.trim(), limit: 8 })
+        .then((data) => {
+          if (active) {
+            setResults(data.products || []);
+            setResultCount(data.total ?? (data.products || []).length);
+          }
+        })
+        .catch((err) => {
+          if (active) {
+            setResults([]);
+            setResultCount(0);
+            setSearchError(err.message || 'Unable to search the catalog.');
+          }
+        })
+        .finally(() => {
+          if (active) setSearching(false);
+        });
+    }, 250);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, isOpen]);
+
   if (!isOpen) return null;
 
-  const filteredResults = query.trim()
-    ? SEARCH_RESULTS_MOCK.filter((item) =>
-      item.name.toLowerCase().includes(query.toLowerCase()) ||
-      item.category.toLowerCase().includes(query.toLowerCase()) ||
-      item.specs.toLowerCase().includes(query.toLowerCase())
-    )
-    : [];
+  const filteredResults = results;
 
   return (
     <div
@@ -565,7 +613,7 @@ function SearchPanel({ isOpen, onClose }) {
       aria-modal="true"
       aria-label="Search Catalog"
       className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm transition-opacity"
-      onClick={onClose}
+      onClick={closeSearch}
     >
       <div
         className="w-full bg-white border-b border-[#E5E5E5] shadow-2xl animate-in slide-in-from-top-4 duration-200"
@@ -579,13 +627,13 @@ function SearchPanel({ isOpen, onClose }) {
                 ref={inputRef}
                 type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => changeQuery(e.target.value)}
                 placeholder="Search gaming PCs, GPUs, keyboards, brands, or specs..."
                 className="w-full text-lg md:text-xl font-medium placeholder-neutral-400 focus:outline-none text-[#111111] bg-transparent"
               />
               {query && (
                 <button
-                  onClick={() => setQuery('')}
+                  onClick={() => changeQuery('')}
                   className="text-xs text-neutral-400 hover:text-black font-semibold uppercase px-2 py-1"
                 >
                   Clear
@@ -593,7 +641,7 @@ function SearchPanel({ isOpen, onClose }) {
               )}
             </div>
             <button
-              onClick={onClose}
+              onClick={closeSearch}
               aria-label="Close search"
               className="p-2 text-neutral-500 hover:text-black rounded-full hover:bg-neutral-100 transition-colors"
             >
@@ -612,7 +660,7 @@ function SearchPanel({ isOpen, onClose }) {
                   {POPULAR_SEARCHES.map((item, idx) => (
                     <button
                       key={idx}
-                      onClick={() => setQuery(item)}
+                      onClick={() => changeQuery(item)}
                       className="px-3 py-1.5 text-xs font-medium bg-neutral-100 text-neutral-800 rounded-full hover:bg-black hover:text-white transition-colors"
                     >
                       {item}
@@ -623,36 +671,36 @@ function SearchPanel({ isOpen, onClose }) {
 
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 pt-4 border-t border-neutral-100">
                 <Link
-                  to="/gaming-pcs"
-                  onClick={onClose}
+                  to="/products?category=gaming-pcs"
+                  onClick={closeSearch}
                   className="p-3 border border-neutral-100 rounded hover:border-black text-left transition-colors"
                 >
                   <span className="text-xs font-bold block mb-1">Gaming Desktops</span>
-                  <span className="text-[11px] text-neutral-500">24 models ready to ship</span>
+                  <span className="text-[11px] text-neutral-500">Live catalog</span>
                 </Link>
                 <Link
-                  to="/components/gpu"
-                  onClick={onClose}
+                  to="/products?category=gpu"
+                  onClick={closeSearch}
                   className="p-3 border border-neutral-100 rounded hover:border-black text-left transition-colors"
                 >
-                  <span className="text-xs font-bold block mb-1">GeForce RTX 50 Series</span>
-                  <span className="text-[11px] text-neutral-500">Blackwell GPUs</span>
+                  <span className="text-xs font-bold block mb-1">GeForce & Radeon GPUs</span>
+                  <span className="text-[11px] text-neutral-500">Graphics cards</span>
                 </Link>
                 <Link
-                  to="/peripherals/keyboards"
-                  onClick={onClose}
+                  to="/products?category=keyboards"
+                  onClick={closeSearch}
                   className="p-3 border border-neutral-100 rounded hover:border-black text-left transition-colors"
                 >
-                  <span className="text-xs font-bold block mb-1">Hall Effect Keyboards</span>
-                  <span className="text-[11px] text-neutral-500">Rapid trigger 0.1mm</span>
+                  <span className="text-xs font-bold block mb-1">Keyboards</span>
+                  <span className="text-[11px] text-neutral-500">Gasket & Hall-Effect</span>
                 </Link>
                 <Link
-                  to="/custom-pc-builder"
-                  onClick={onClose}
+                  to="/products"
+                  onClick={closeSearch}
                   className="p-3 border border-neutral-100 rounded hover:border-black text-left transition-colors"
                 >
-                  <span className="text-xs font-bold block mb-1">Custom PC Builder</span>
-                  <span className="text-[11px] text-neutral-500">Live part compatibility</span>
+                  <span className="text-xs font-bold block mb-1">All Hardware</span>
+                  <span className="text-[11px] text-neutral-500">Browse the full D2C catalog</span>
                 </Link>
               </div>
             </div>
@@ -663,41 +711,55 @@ function SearchPanel({ isOpen, onClose }) {
             <div className="py-6">
               <div className="flex items-center justify-between mb-4">
                 <span className="text-[12px] font-bold uppercase tracking-wider text-neutral-400">
-                  {filteredResults.length} Result{filteredResults.length !== 1 ? 's' : ''} for "{query}"
+                  {searching
+                    ? `Searching "${query}"...`
+                    : `${resultCount} Result${resultCount !== 1 ? 's' : ''} for "${query}"`}
                 </span>
-                <span className="text-xs text-neutral-400">Press ESC to dismiss</span>
+                <Link
+                  to={`/products?search=${encodeURIComponent(query.trim())}`}
+                  onClick={closeSearch}
+                  className="text-xs font-bold text-black underline hover:no-underline"
+                >
+                  View all in Catalog →
+                </Link>
               </div>
 
-              {filteredResults.length > 0 ? (
+              {searching ? (
+                <p className="py-12 text-center text-sm text-neutral-500">Searching the catalog…</p>
+              ) : searchError ? (
+                <p role="alert" className="py-12 text-center text-sm text-red-700">
+                  Search failed: {searchError}
+                </p>
+              ) : filteredResults.length > 0 ? (
                 <div className="divide-y divide-neutral-100 max-h-[60vh] overflow-y-auto">
                   {filteredResults.map((item) => (
                     <div
-                      key={item.id}
+                      key={item._id}
                       className="py-3.5 flex items-center justify-between hover:bg-neutral-50/80 px-2 rounded transition-colors"
                     >
                       <div>
                         <div className="flex items-center gap-2 mb-1">
                           <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-                            {item.category}
+                            {item.type}
                           </span>
-                          {item.inStock ? (
+                          {item.available !== false ? (
                             <span className="text-[10px] px-1.5 py-0.5 bg-emerald-50 text-emerald-700 font-semibold rounded">
                               In Stock
                             </span>
                           ) : (
                             <span className="text-[10px] px-1.5 py-0.5 bg-neutral-100 text-neutral-500 font-semibold rounded">
-                              Backorder
+                              Out of Stock
                             </span>
                           )}
                         </div>
                         <h4 className="text-sm font-semibold text-[#111111]">{item.name}</h4>
-                        <p className="text-xs text-neutral-500">{item.specs}</p>
+                        <p className="text-xs text-neutral-500 line-clamp-1">{item.desc}</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-sm font-bold block mb-1">{item.price}</span>
+                        <span className="text-sm font-bold block mb-1">US${Number(item.price || 0).toFixed(2)}</span>
                         <Link
-                          to={`/product/${item.id}`}
-                          onClick={onClose}
+                          to={`/product/${item._id}`}
+                          onClick={closeSearch}
                           className="text-xs font-medium text-black underline hover:no-underline"
                         >
                           View Details
@@ -1180,7 +1242,7 @@ function MobileMenuDrawer({
                       {col.links.map((link, j) => (
                         <li key={j}>
                           <Link
-                            to={link.href}
+                            to={catalogHref(link.href)}
                             onClick={onClose}
                             className="block py-1 hover:text-black"
                           >
@@ -1219,7 +1281,7 @@ function MobileMenuDrawer({
                       {col.links.map((link, j) => (
                         <li key={j}>
                           <Link
-                            to={link.href}
+                            to={catalogHref(link.href)}
                             onClick={onClose}
                             className="block py-1 hover:text-black"
                           >
@@ -1258,7 +1320,7 @@ function MobileMenuDrawer({
                       {col.links.map((link, j) => (
                         <li key={j}>
                           <Link
-                            to={link.href}
+                            to={catalogHref(link.href)}
                             onClick={onClose}
                             className="block py-1 hover:text-black"
                           >
@@ -1335,7 +1397,25 @@ export default function Header() {
   const [isLangOpen, setIsLangOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentLang, setCurrentLang] = useState('EN');
-  const [cart, setCart] = useState(INITIAL_CART);
+  const [cart, setCart] = useState(() => getCartItems());
+
+  useEffect(() => {
+    const syncCart = () => setCart(getCartItems());
+    window.addEventListener('cradle-cart-updated', syncCart);
+    window.addEventListener('storage', syncCart);
+    return () => {
+      window.removeEventListener('cradle-cart-updated', syncCart);
+      window.removeEventListener('storage', syncCart);
+    };
+  }, []);
+
+  const updateCartState = (updater) => {
+    setCart((prev) => {
+      const next = typeof updater === 'function' ? updater(prev) : updater;
+      saveCartItems(next);
+      return next;
+    });
+  };
 
   const navContainerRef = useRef(null);
   const dropdownTimeoutRef = useRef(null);
@@ -1598,7 +1678,7 @@ export default function Header() {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         cart={cart}
-        setCart={setCart}
+        setCart={updateCartState}
       />
 
       <MobileMenuDrawer
